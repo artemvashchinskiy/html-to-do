@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tiny To-Do — Demo</title>
+  <style>
+    :root{
+      --bg:#0f1720; --card:#0b1220; --accent:#e8f02a; --muted:#98a0a8;
+      --glass: rgba(255,255,255,0.03);
+      --radius:12px;
+      --transition:200ms;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:linear-gradient(180deg,#07101a 0%, #0f1720 100%);
+      color:#e6eef6; display:flex; align-items:center; justify-content:center;
+      padding:24px;
+    }
+
+    .app{
+      width:100%; max-width:760px;
+      background:linear-gradient(180deg,var(--card), #07121a 120%);
+      border-radius:var(--radius);
+      padding:28px; box-shadow:0 8px 30px rgba(2,6,23,0.7);
+      border:1px solid rgba(232,240,42,0.06);
+    }
+
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    .logo{
+      width:56px;height:56px;border-radius:10px;background:var(--glass);
+      display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--accent);
+      box-shadow:0 4px 12px rgba(0,0,0,0.6);
+      font-size:18px;
+    }
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    form.add{display:flex;gap:10px;margin-top:18px}
+    input[type="text"]{
+      flex:1;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);
+      background:transparent;color:inherit;font-size:15px;outline:none;
+      transition:box-shadow var(--transition),transform var(--transition);
+    }
+    input[type="text"]:focus{box-shadow:0 6px 18px rgba(232,240,42,0.06);transform:translateY(-2px)}
+
+    button.addBtn{
+      padding:0 14px;border-radius:10px;background:var(--accent);border:none;color:#061017;
+      font-weight:700;cursor:pointer;transition:transform var(--transition);
+    }
+    button.addBtn:active{transform:scale(.98)}
+
+    .meta{display:flex;justify-content:space-between;align-items:center;margin:14px 0;color:var(--muted);font-size:13px}
+    .filters{display:flex;gap:8px}
+    .filters button{background:transparent;border:1px solid rgba(255,255,255,0.03);color:var(--muted);padding:6px 10px;border-radius:8px;cursor:pointer}
+    .filters button.active{color:var(--accent);border-color:rgba(232,240,42,0.12)}
+
+    .list{margin-top:8px;display:grid;gap:10px}
+    .item{
+      display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;background:var(--glass);
+      border:1px solid rgba(255,255,255,0.02);
+    }
+    .item .check{width:20px;height:20px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;cursor:pointer}
+    .item .check.checked{background:var(--accent);color:#061017}
+    .item .text{flex:1}
+    .item .text.completed{color: #6e7c88; text-decoration:line-through}
+    .item button.trash{background:transparent;border:none;color:#ff7b7b;cursor:pointer;padding:6px;border-radius:6px}
+    .empty{padding:24px;border-radius:8px;text-align:center;color:var(--muted);background:linear-gradient(90deg,rgba(255,255,255,0.01),transparent)}
+
+    /* responsive */
+    @media (max-width:520px){
+      .app{padding:18px}
+      header{gap:10px}
+      .logo{width:48px;height:48px}
+      input[type="text"]{padding:10px}
+      .item{padding:10px}
+    }
+  </style>
+</head>
+<body>
+  <main class="app" role="application" aria-label="Tiny To-Do app">
+    <header>
+      <div class="logo" aria-hidden="true">TD</div>
+      <div>
+        <h1>Tiny To-Do</h1>
+        <p class="lead">Small, accessible todo — add, complete, delete. Data saved locally.</p>
+      </div>
+    </header>
+
+    <form id="addForm" class="add" aria-label="Add new todo">
+      <input id="taskInput" type="text" placeholder="Add a task (press Enter or click Add)" aria-label="Task name" />
+      <button class="addBtn" type="submit" aria-label="Add task">Add</button>
+    </form>
+
+    <div class="meta">
+      <div id="countArea">0 tasks</div>
+      <div class="filters" role="tablist" aria-label="Filters">
+        <button data-filter="all" class="active" role="tab" aria-selected="true">All</button>
+        <button data-filter="active" role="tab">Active</button>
+        <button data-filter="done" role="tab">Done</button>
+      </div>
+    </div>
+
+    <section id="list" class="list" aria-live="polite"></section>
+
+    <div style="margin-top:14px;display:flex;gap:10px;justify-content:flex-end">
+      <button id="clearDone" style="background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer">Clear done</button>
+      <button id="resetAll" style="background:transparent;border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:8px;color:var(--muted);cursor:pointer">Reset</button>
+    </div>
+  </main>
+
+  <script>
+    // Simple module-like structure (single-file for demo)
+    (function(){
+      const KEY = 'tiny_todo_v1';
+      const $ = sel => document.querySelector(sel);
+      const $all = sel => Array.from(document.querySelectorAll(sel));
+
+      // State
+      let todos = []; // {id, text, done}
+      let filter = 'all';
+
+      // Elements
+      const list = $('#list');
+      const form = $('#addForm');
+      const input = $('#taskInput');
+      const countArea = $('#countArea');
+      const filterBtns = $all('.filters button');
+      const clearBtn = $('#clearDone');
+      const resetBtn = $('#resetAll');
+
+      // Load
+      function load(){
+        try {
+          const raw = localStorage.getItem(KEY);
+          todos = raw ? JSON.parse(raw) : [];
+        } catch (e) {
+          todos = [];
+        }
+      }
+      function save(){ localStorage.setItem(KEY, JSON.stringify(todos)); }
+
+      // Render
+      function render(){
+        list.innerHTML = '';
+        const visible = todos.filter(t => filter === 'all' ? true : (filter === 'done' ? t.done : !t.done));
+        if(visible.length === 0){
+          const el = document.createElement('div');
+          el.className = 'empty';
+          el.textContent = todos.length ? 'No tasks in this view' : 'No tasks yet — add your first one!';
+          list.appendChild(el);
+        } else {
+          visible.forEach(todo => {
+            const item = document.createElement('div'); item.className = 'item';
+            // check
+            const check = document.createElement('div'); check.className = 'check'; check.tabIndex=0; check.setAttribute('role','button');
+            if(todo.done) check.classList.add('checked'); check.innerHTML = todo.done ? '✓' : '';
+            check.addEventListener('click', () => toggleDone(todo.id));
+            check.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' ') toggleDone(todo.id); });
+            // text
+            const txt = document.createElement('div'); txt.className = 'text'; txt.textContent = todo.text;
+            if(todo.done) txt.classList.add('completed');
+            // trash
+            const del = document.createElement('button'); del.className = 'trash'; del.innerHTML = '🗑'; del.setAttribute('aria-label','Delete task');
+            del.addEventListener('click', () => removeTodo(todo.id));
+            item.append(check, txt, del);
+            list.appendChild(item);
+          });
+        }
+        countArea.textContent = `${todos.length} task${todos.length!==1?'s':''}`;
+      }
+
+      // Actions
+      function addTodo(text){
+        const trimmed = text.trim();
+        if(!trimmed) return;
+        const t = { id: Date.now().toString(36), text: trimmed, done:false };
+        todos.unshift(t);
+        save(); render();
+      }
+      function toggleDone(id){
+        todos = todos.map(t => t.id === id ? {...t, done: !t.done} : t);
+        save(); render();
+      }
+      function removeTodo(id){
+        todos = todos.filter(t => t.id !== id);
+        save(); render();
+      }
+      function clearDone(){
+        todos = todos.filter(t => !t.done);
+        save(); render();
+      }
+      function resetAll(){
+        if(confirm('Reset all tasks?')){ todos = []; save(); render(); }
+      }
+      function setFilter(f){
+        filter = f;
+        filterBtns.forEach(b => b.classList.toggle('active', b.dataset.filter === f));
+        render();
+      }
+
+      // Events
+      form.addEventListener('submit', e => { e.preventDefault(); addTodo(input.value); input.value=''; input.focus(); });
+      filterBtns.forEach(b => b.addEventListener('click', () => setFilter(b.dataset.filter)));
+      clearBtn.addEventListener('click', clearDone);
+      resetBtn.addEventListener('click', resetAll);
+
+      // Init
+      load(); render();
+
+      // Expose for dev console (optional)
+      window.tinyTodo = { get: ()=> todos, add: addTodo, clearDone, resetAll };
+    })();
+  </script>
+</body>
+</html>
